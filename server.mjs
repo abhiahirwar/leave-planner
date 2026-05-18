@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 5173);
 const isProduction = process.env.NODE_ENV === "production";
+const adminPassword = process.env.LEAVE_ADMIN_PASSWORD || (isProduction ? "" : "admin123");
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(rootDir, "dist");
 const db = new DatabaseSync("leave-planner.sqlite");
@@ -46,6 +47,8 @@ const insertApplication = db.prepare(`
     id, emp_id, type, start_date, end_date, reason, days, status, submitted_at
   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `);
+
+const deleteApplication = db.prepare("DELETE FROM leave_applications WHERE id = ?");
 
 function replaceApplications(applications) {
   db.exec("BEGIN");
@@ -122,6 +125,10 @@ async function readJson(req) {
   return body ? JSON.parse(body) : null;
 }
 
+function isDeleteRoute(req) {
+  return req.method === "DELETE" && /^\/api\/applications\/[^/]+$/.test(req.url || "");
+}
+
 const vite = isProduction
   ? null
   : await import("vite").then(({ createServer }) =>
@@ -146,6 +153,25 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (isDeleteRoute(req)) {
+      const id = decodeURIComponent(req.url.split("/").pop());
+      const body = await readJson(req);
+
+      if (!adminPassword) {
+        sendJson(res, 403, { error: "Delete password is not configured." });
+        return;
+      }
+
+      if (!body || body.password !== adminPassword) {
+        sendJson(res, 403, { error: "Incorrect delete password." });
+        return;
+      }
+
+      deleteApplication.run(id);
+      sendJson(res, 200, listApplications.all());
+      return;
+    }
+
     if (isProduction) {
       await serveStatic(req, res);
     } else {
@@ -161,4 +187,5 @@ server.listen(PORT, HOST, () => {
   console.log(`Leave Planner running at http://${HOST}:${PORT}/`);
   console.log(`Mode: ${isProduction ? "production" : "development"}`);
   console.log("SQLite database: leave-planner.sqlite");
+  if (!adminPassword) console.log("Record deletion is disabled until LEAVE_ADMIN_PASSWORD is set.");
 });

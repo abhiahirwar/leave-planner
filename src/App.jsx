@@ -98,6 +98,28 @@ export default function App() {
     showToast(status === "approved" ? "Application approved ✅" : "Application rejected ❌", status === "approved");
   };
 
+  const deleteRecord = async (application) => {
+    const e = emp(application.empId);
+    if (!window.confirm(`Delete leave record for ${e?.name || "this employee"}?`)) return;
+
+    const password = window.prompt("Enter admin password to delete this record:");
+    if (!password) return;
+
+    try {
+      const response = await fetch(`/api/applications/${encodeURIComponent(application.id)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      const next = await response.json();
+      if (!response.ok) throw new Error(next.error || "Delete failed");
+      setApps(next);
+      showToast("Record deleted.");
+    } catch (error) {
+      showToast(error.message || "Could not delete record.", false);
+    }
+  };
+
   const pending = apps.filter(a => a.status === "pending");
   const filteredRecords = apps.filter(a => !filterEmp || a.empId === filterEmp);
 
@@ -295,7 +317,7 @@ export default function App() {
                 <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
                   <thead>
                     <tr style={{ background:"#f3f2f1" }}>
-                      {["Employee","Leave Type","Start","End","Days","Status","Submitted"].map(h => (
+                      {["Employee","Leave Type","Start","End","Days","Status","Submitted","Action"].map(h => (
                         <th key={h} style={{ padding:"10px 14px", textAlign:"left", fontWeight:600, color:"#6264A7", borderBottom:"1px solid #edebe9" }}>{h}</th>
                       ))}
                     </tr>
@@ -323,6 +345,9 @@ export default function App() {
                             </span>
                           </td>
                           <td style={{ padding:"10px 14px", color:"#888" }}>{new Date(a.submittedAt).toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"})}</td>
+                          <td style={{ padding:"10px 14px" }}>
+                            <button onClick={() => deleteRecord(a)} style={{...btn, background:"#605e5c", padding:"6px 12px", fontSize:12}}>Delete</button>
+                          </td>
                         </tr>
                       );
                     })}
