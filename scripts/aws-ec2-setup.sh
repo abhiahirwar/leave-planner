@@ -48,7 +48,7 @@ if [[ -f "$APP_DIR/package.json" ]]; then
 
   echo "Starting app with PM2..."
   sudo -u "$APP_USER" env PORT="$PORT" pm2 delete "$APP_NAME" >/dev/null 2>&1 || true
-  sudo -u "$APP_USER" env PORT="$PORT" pm2 start npm --name "$APP_NAME" --prefix "$APP_DIR" -- start
+  sudo -u "$APP_USER" bash -lc "cd '$APP_DIR' && PORT='$PORT' pm2 start npm --name '$APP_NAME' -- start"
   sudo -u "$APP_USER" pm2 save
   env PATH="$PATH:/usr/bin" pm2 startup systemd -u "$APP_USER" --hp "/home/$APP_USER" >/dev/null
 fi
