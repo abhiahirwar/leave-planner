@@ -16,6 +16,10 @@ export default function App() {
   const [form, setForm] = useState({ empId: "", type: "annual", start: "", end: "", reason: "" });
   const [filterEmp, setFilterEmp] = useState("");
   const [filterMonth, setFilterMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [approvalTarget, setApprovalTarget] = useState(null);
+  const [approvalPassword, setApprovalPassword] = useState("");
 
   useEffect(() => {
     async function init() {
@@ -93,27 +97,38 @@ export default function App() {
     showToast("Leave application submitted successfully!");
   };
 
-  const setStatus = (id, status) => {
-    persist(apps.map(a => a.id === id ? { ...a, status } : a));
-    showToast(status === "approved" ? "Application approved ✅" : "Application rejected ❌", status === "approved");
+  const setStatus = async () => {
+    if (!approvalTarget || !approvalPassword) return;
+    try {
+      const response = await fetch(`/api/applications/${encodeURIComponent(approvalTarget.id)}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: approvalTarget.status, password: approvalPassword }),
+      });
+      const next = await response.json();
+      if (!response.ok) throw new Error(next.error || "Approval failed");
+      setApps(next);
+      setApprovalTarget(null);
+      setApprovalPassword("");
+      showToast(approvalTarget.status === "approved" ? "Application approved" : "Application rejected", approvalTarget.status === "approved");
+    } catch (error) {
+      showToast(error.message || "Could not update application.", false);
+    }
   };
 
-  const deleteRecord = async (application) => {
-    const e = emp(application.empId);
-    if (!window.confirm(`Delete leave record for ${e?.name || "this employee"}?`)) return;
-
-    const password = window.prompt("Enter admin password to delete this record:");
-    if (!password) return;
-
+  const deleteRecord = async () => {
+    if (!deleteTarget || !deletePassword) return;
     try {
-      const response = await fetch(`/api/applications/${encodeURIComponent(application.id)}`, {
+      const response = await fetch(`/api/applications/${encodeURIComponent(deleteTarget.id)}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ password: deletePassword }),
       });
       const next = await response.json();
       if (!response.ok) throw new Error(next.error || "Delete failed");
       setApps(next);
+      setDeleteTarget(null);
+      setDeletePassword("");
       showToast("Record deleted.");
     } catch (error) {
       showToast(error.message || "Could not delete record.", false);
@@ -187,6 +202,43 @@ export default function App() {
       )}
 
       <div style={{ padding:"24px 28px", maxWidth:960, margin:"0 auto" }}>
+        {deleteTarget && (
+          <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.28)", zIndex:998, display:"flex", alignItems:"center", justifyContent:"center", padding:20 }}>
+            <div style={{ ...card, width:"100%", maxWidth:360 }}>
+              <h3 style={{ ...h3, marginBottom:8 }}>Delete Record</h3>
+              <div style={{ fontSize:13, color:"#605e5c", marginBottom:14 }}>
+                Enter the admin password to delete this leave record.
+              </div>
+              <input type="password" style={sel} value={deletePassword} autoFocus
+                onChange={e => setDeletePassword(e.target.value)} placeholder="Admin password" />
+              <div style={{ display:"flex", justifyContent:"flex-end", gap:8, marginTop:16 }}>
+                <button onClick={() => { setDeleteTarget(null); setDeletePassword(""); }} style={{...btn, background:"#605e5c"}}>Cancel</button>
+                <button onClick={deleteRecord} style={{...btn, background:"#D83B01"}}>Delete</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {approvalTarget && (
+          <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.28)", zIndex:998, display:"flex", alignItems:"center", justifyContent:"center", padding:20 }}>
+            <div style={{ ...card, width:"100%", maxWidth:360 }}>
+              <h3 style={{ ...h3, marginBottom:8 }}>
+                {approvalTarget.status === "approved" ? "Approve Application" : "Reject Application"}
+              </h3>
+              <div style={{ fontSize:13, color:"#605e5c", marginBottom:14 }}>
+                Enter the admin password to {approvalTarget.status === "approved" ? "approve" : "reject"} this leave application.
+              </div>
+              <input type="password" style={sel} value={approvalPassword} autoFocus
+                onChange={e => setApprovalPassword(e.target.value)} placeholder="Admin password" />
+              <div style={{ display:"flex", justifyContent:"flex-end", gap:8, marginTop:16 }}>
+                <button onClick={() => { setApprovalTarget(null); setApprovalPassword(""); }} style={{...btn, background:"#605e5c"}}>Cancel</button>
+                <button onClick={setStatus} style={{...btn, background: approvalTarget.status === "approved" ? "#107C10" : "#D83B01"}}>
+                  {approvalTarget.status === "approved" ? "Approve" : "Reject"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ── APPLY ── */}
         {tab === "apply" && (
@@ -290,8 +342,8 @@ export default function App() {
                       <div style={{ marginTop:6, fontSize:11, color:"#aaa" }}>Submitted {new Date(a.submittedAt).toLocaleDateString("en-AU", {day:"numeric",month:"short",year:"numeric"})}</div>
                     </div>
                     <div style={{ display:"flex", gap:8 }}>
-                      <button onClick={() => setStatus(a.id,"approved")} style={{...btn, background:"#107C10", padding:"8px 18px"}}>✅ Approve</button>
-                      <button onClick={() => setStatus(a.id,"rejected")} style={{...btn, background:"#D83B01", padding:"8px 18px"}}>❌ Reject</button>
+                      <button onClick={() => setApprovalTarget({ id: a.id, status: "approved" })} style={{...btn, background:"#107C10", padding:"8px 18px"}}>✅ Approve</button>
+                      <button onClick={() => setApprovalTarget({ id: a.id, status: "rejected" })} style={{...btn, background:"#D83B01", padding:"8px 18px"}}>❌ Reject</button>
                     </div>
                   </div>
                 </div>
@@ -346,7 +398,7 @@ export default function App() {
                           </td>
                           <td style={{ padding:"10px 14px", color:"#888" }}>{new Date(a.submittedAt).toLocaleDateString("en-AU",{day:"numeric",month:"short",year:"numeric"})}</td>
                           <td style={{ padding:"10px 14px" }}>
-                            <button onClick={() => deleteRecord(a)} style={{...btn, background:"#605e5c", padding:"6px 12px", fontSize:12}}>Delete</button>
+                            <button onClick={() => setDeleteTarget(a)} style={{...btn, background:"#605e5c", padding:"6px 12px", fontSize:12}}>Delete</button>
                           </td>
                         </tr>
                       );

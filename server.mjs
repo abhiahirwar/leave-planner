@@ -49,6 +49,11 @@ const insertApplication = db.prepare(`
 `);
 
 const deleteApplication = db.prepare("DELETE FROM leave_applications WHERE id = ?");
+const updateApplicationStatus = db.prepare(`
+  UPDATE leave_applications
+  SET status = ?
+  WHERE id = ?
+`);
 
 function replaceApplications(applications) {
   db.exec("BEGIN");
@@ -129,6 +134,10 @@ function isDeleteRoute(req) {
   return req.method === "DELETE" && /^\/api\/applications\/[^/]+$/.test(req.url || "");
 }
 
+function isStatusRoute(req) {
+  return req.method === "PATCH" && /^\/api\/applications\/[^/]+\/status$/.test(req.url || "");
+}
+
 const vite = isProduction
   ? null
   : await import("vite").then(({ createServer }) =>
@@ -149,6 +158,31 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       replaceApplications(applications);
+      sendJson(res, 200, listApplications.all());
+      return;
+    }
+
+    if (isStatusRoute(req)) {
+      const id = decodeURIComponent(req.url.split("/").at(-2));
+      const body = await readJson(req);
+      const status = body?.status;
+
+      if (!adminPassword) {
+        sendJson(res, 403, { error: "Approval password is not configured." });
+        return;
+      }
+
+      if (!body || body.password !== adminPassword) {
+        sendJson(res, 403, { error: "Incorrect approval password." });
+        return;
+      }
+
+      if (!["approved", "rejected"].includes(status)) {
+        sendJson(res, 400, { error: "Status must be approved or rejected." });
+        return;
+      }
+
+      updateApplicationStatus.run(status, id);
       sendJson(res, 200, listApplications.all());
       return;
     }
@@ -187,5 +221,5 @@ server.listen(PORT, HOST, () => {
   console.log(`Leave Planner running at http://${HOST}:${PORT}/`);
   console.log(`Mode: ${isProduction ? "production" : "development"}`);
   console.log("SQLite database: leave-planner.sqlite");
-  if (!adminPassword) console.log("Record deletion is disabled until LEAVE_ADMIN_PASSWORD is set.");
+  if (!adminPassword) console.log("Admin actions are disabled until LEAVE_ADMIN_PASSWORD is set.");
 });
